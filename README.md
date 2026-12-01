@@ -1,5 +1,5 @@
 <p align="center">
-  <img width="360px" alt="Datahugger - Where DOI hugs Data" src="https://github.com/grycap/datahugger/raw/main/datahugger_logo.svg">
+  <img width="360px" alt="Datahugger - Where DOI hugs Data" src="https://github.com/ai4os/datahugger/raw/main/datahugger_logo.svg">
 </p>
 
 # Datahugger - Where DOI :open_hands: Data
@@ -13,7 +13,7 @@ Datahugger offers support for more than [<!-- count -->377<!-- count --> generic
 [![Datahugger support Zenodo, Dataverse, DataOne, GitHub, FigShare, HuggingFace, Mendeley Data, Dryad, OSF, and many more](https://github.com/J535D165/datahugger/raw/main/docs/images/logos.png)](https://j535d165.github.io/datahugger/repositories)
 
 We are still expanding Datahugger with support for more repositories. You can
-help by [requesting support for a repository](https://github.com/grycap/datahugger/issues/new/choose) in the issue
+help by [requesting support for a repository](https://github.com/ai4os/datahugger/issues/new/choose) in the issue
 tracker. Pull Requests are very welcome as well.
 
 ## Installation
@@ -44,8 +44,8 @@ datahugger.get("10.5281/zenodo.6625880", "data")
 ```
 
 For an example of how this can integrate with your work, see the
-[example workflow notebook](https://github.com/grycap/datahugger/blob/main/examples/example_datahugger_in_workflow.ipynb) or
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/grycap/datahugger/blob/main/examples/example_datahugger_in_workflow.ipynb)
+[example workflow notebook](https://github.com/ai4os/datahugger/blob/main/examples/example_datahugger_in_workflow.ipynb) or
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/ai4os/datahugger/blob/main/examples/example_datahugger_in_workflow.ipynb)
 
 
 ### Datahugger with command line
