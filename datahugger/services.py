@@ -21,7 +21,7 @@ class ArXivDataset(DatasetDownloader):
     REGEXP_ID = r"https://arxiv\.org/abs/(?P<record_id>.*)"
 
     @property
-    def files(self):
+    def _repository_files(self):
         return [
             {
                 "link": f"https://arxiv.org/pdf/{self._params['record_id']}.pdf",
@@ -36,7 +36,12 @@ class ArXivDataset(DatasetDownloader):
 class DataverseDataset(DatasetDownloader):
     """Downloader for Dataverse repository."""
 
-    REGEXP_ID = r"(?P<type>dataset|file)\.xhtml\?persistentId=(?P<record_id>.*)"
+    REQUEST_HEADERS = {"User-Agent": "Datahugger (research data downloader)"}
+
+    REGEXP_ID = (
+        r"(?:(?P<type>dataset|file)(?:\.xhtml)?|citation)"
+        r"\?persistentId=(?P<record_id>[^&]+)"
+    )
 
     # paths to file attributes
     ATTR_NAME_JSONPATH = "filename"
@@ -73,7 +78,10 @@ class DataverseDataset(DatasetDownloader):
 class DataDryadDataset(DatasetDownloader):
     """Downloader for DataDryad repository."""
 
-    REGEXP_ID = r"datadryad\.org[\:]*[43]{0,3}\/stash\/dataset\/doi:(?P<record_id>.*)"
+    REGEXP_ID = (
+        r"datadryad\.org/(?:stash/)?[43]{0,3}/?dataset/doi:"
+        r"(?P<record_id>[^?#]+)"
+    )
 
     # the base entry point of the REST API
     API_URL = "https://datadryad.org/api/v2"
@@ -113,7 +121,7 @@ class DataOneDataset(DatasetDownloader):
     API_URL = "https://cn.dataone.org/cn/v2/object/"
 
     @property
-    def files(self):
+    def _repository_files(self):
         if hasattr(self, "_files"):
             return self._files
 
@@ -142,6 +150,7 @@ class DataOneDataset(DatasetDownloader):
         return self._files
 
 
+
 class PangaeaDataset(DatasetDownloader):
     """Downloader for PangaeaDataset repository."""
 
@@ -151,7 +160,7 @@ class PangaeaDataset(DatasetDownloader):
     API_URL = "https://doi.pangaea.de/"
 
     @property
-    def files(self):
+    def _repository_files(self):
         # get the difference between collection and file
         r = requests.get(
             f"{self.API_URL}{self._params['record_id']}?format=metadata_jsonld"
@@ -326,7 +335,7 @@ class OSFDataset(DatasetDownloader):
     API_URL = "https://api.osf.io/v2/nodes/"
 
     # the files and metadata about the dataset
-    API_URL_META = "{api_url}{record_id}/files/"
+    API_URL_META = "{api_url}{record_id}/files/osfstorage/?format=jsonapi"
     META_FILES_JSONPATH = "data[*]"
 
     PAGINATION_JSONPATH = "links.next"
@@ -341,25 +350,6 @@ class OSFDataset(DatasetDownloader):
     ATTR_SIZE_JSONPATH = "attributes.size"
     ATTR_HASH_JSONPATH = "attributes.extra.hashes.sha256"
     ATTR_HASH_TYPE_VALUE = "sha256"
-
-    def _get_node_providers(self):
-        """Get the providers of a node."""
-        record_id = self._params["record_id"]
-        res = requests.get(f"{self.API_URL}/{record_id}/files/")
-        return set([prov["attributes"]["provider"] for prov in res.json()["data"]])
-
-    def _get_files_recursive(self, url, folder_name=None, base_url=None):
-        files = []
-        # In case of the top-level folder, we need to get first the providers
-        if folder_name is None:
-            for provider in self._get_node_providers():
-                # and then the files of each provider
-                files.extend(
-                    super()._get_files_recursive(f"{url}{provider}/", None, base_url)
-                )
-        else:
-            files = super()._get_files_recursive(url, folder_name, base_url)
-        return files
 
 
 class ZenodoDataset(DatasetDownloader):
@@ -390,23 +380,6 @@ class ZenodoDataset(DatasetDownloader):
         return self._get_attr_attr(record, self.ATTR_HASH_JSONPATH).split(":")[0]
 
 
-class DataEuropaDataset(DatasetDownloader):
-    """Downloader for European data repository."""
-
-    REGEXP_ID = r"data\.europa\.eu\/data\/datasets\/(?P<record_id>.+)"
-
-    # the base entry point of the REST API
-    API_URL = "https://data.europa.eu/api/hub/repo/"
-
-    API_URL_META = "{api_url}datasets/{record_id}"
-    META_FILES_JSONPATH = '$.@graph[?(@.@type == "dcat:Distribution")]'
-
-    # paths to file attributes
-    ATTR_FILE_LINK_JSONPATH = "'dcat:accessURL'.@id"
-    ATTR_NAME_JSONPATH = "'dct:title'"
-    ATTR_SIZE_JSONPATH = "'dcat:byteSize'.@value"
-
-
 class SeaNoeDataset(DatasetDownloader):
     """Downloader for SeaNoe publication."""
 
@@ -428,20 +401,167 @@ class SeaNoeDataset(DatasetDownloader):
 
 
 class B2shareDataset(DatasetDownloader):
-    """Downloader for B2Share repository."""
+    """Downloader for B2Share's InvenioRDM API."""
 
-    REGEXP_ID = r"b2share\.eudat\.eu\/records\/(?P<record_id>[0-9a-z]+)"
-
-    # the base entry point of the REST API
+    REGEXP_ID = r"b2share\.eudat\.eu\/records\/(?P<record_id>[0-9a-z-]+)"
     API_URL = "https://b2share.eudat.eu/api/"
 
-    # the files and metadata about the dataset
-    API_URL_META = "{api_url}records/{record_id}"
-    META_FILES_JSONPATH = "files[*]"
+    @property
+    def _repository_files(self):
+        if hasattr(self, "_files"):
+            return self._files
 
-    # paths to file attributes
-    ATTR_NAME_JSONPATH = "key"
-    ATTR_FILE_LINK_JSONPATH = "ePIC_PID"
-    ATTR_SIZE_JSONPATH = "size"
-    ATTR_HASH_JSONPATH = "checksum"
-    ATTR_HASH_TYPE_VALUE = "md5"
+        record_id = self._params["record_id"]
+        if len(record_id) == 32 and "-" not in record_id:
+            response = requests.get(
+                f"{self.API_URL}records", params={"q": record_id}
+            )
+            response.raise_for_status()
+            hits = response.json().get("hits", {}).get("hits", [])
+            old_id = record_id.lower()
+            record = next(
+                (
+                    hit
+                    for hit in hits
+                    if old_id in hit.get("links", {}).get("doi", "").lower()
+                ),
+                None,
+            )
+            if record is None:
+                raise ValueError(f"B2Share record not found: {record_id}")
+            files_url = record["links"]["files"]
+        else:
+            response = requests.get(f"{self.API_URL}records/{record_id}")
+            response.raise_for_status()
+            files_url = response.json()["links"]["files"]
+
+        response = requests.get(files_url)
+        response.raise_for_status()
+        self._files = []
+        for entry in response.json().get("entries", []):
+            checksum = entry.get("checksum", "")
+            hash_type, separator, file_hash = checksum.partition(":")
+            self._files.append(
+                {
+                    "link": entry.get("links", {}).get("content"),
+                    "name": entry["key"],
+                    "size": entry.get("size"),
+                    "hash": file_hash if separator else checksum or None,
+                    "hash_type": hash_type if separator else None,
+                }
+            )
+        return self._files
+
+
+class DESYDataset(DatasetDownloader):
+    """Downloader for DESY repository."""
+
+    REGEXP_ID = r"https://public-doi\.desy\.de/detail/(?P<record_id>.+)"
+
+    # the base entry point of the REST API
+    API_URL = "https://public-doi.desy.de/detail/"
+
+    @property
+    def _repository_files(self):
+        if hasattr(self, "_files"):
+            return self._files
+
+        headers = {"Accept": "application/metalink4+xml"}
+        res = requests.get(self.API_URL + self._params["record_id"], headers=headers)
+        res.raise_for_status()
+        ns = {'ml': 'urn:ietf:params:xml:ns:metalink'}
+        meta_tree = ET.fromstring(res.content.decode("utf-8"))
+
+        x = []
+        for file in meta_tree.findall("ml:file", ns):
+            elem = {
+                "link": file.find("ml:url", ns).text,
+                "name": file.attrib.get("name"),
+            }
+            if file.find('ml:size', ns) is not None:
+                elem["size"] = int(file.find('ml:size', ns).text)
+            hash_elem = file.find('ml:hash', ns)
+            if hash_elem is not None:
+                elem["hash"] = hash_elem.text
+                elem["hash_type"] = hash_elem.attrib.get('type')
+            x.append(elem)
+
+        self._files = x
+        return self._files
+
+
+class LifeWatchItalyDataset(DatasetDownloader):
+    """Downloader for LifeWatch Italy publication."""
+
+    REGEXP_ID = r"https://data\.lifewatchitaly\.eu/entities/dataset/(?P<record_id>.*)"
+
+    # the base entry point of the REST API
+    API_URL = "https://data.lifewatchitaly.eu/server/api/core"
+    API_URL_META = "{api_url}/items/{record_id}/bundles"
+
+    def _get_files_recursive(self, url, folder_name=None, base_url=None):
+        result = []
+
+        # get the data from URL
+        res = requests.get(url)
+        res.raise_for_status()
+        response = res.json()
+
+        for bundle in response["_embedded"]["bundles"]:
+            burl = f"{self.API_URL}/bundles/{bundle['uuid']}/bitstreams"
+            bres = requests.get(burl)
+            bres.raise_for_status()
+            bresponse = bres.json()
+            for file in bresponse["_embedded"]["bitstreams"]:
+                result.append(
+                    {
+                        "name": file["name"],
+                        "size": file["sizeBytes"],
+                        "hash": file["checkSum"]["value"],
+                        "hash_type": file["checkSum"]["checkSumAlgorithm"],
+                        "link": file["_links"]["content"]["href"],
+                    }
+                )
+        return result
+
+
+class MetadataCatalogueLifeWatchDataset(DatasetDownloader):
+    """Downloader for Metadata Catalogue LifeWatch publications.
+       But only for datasets stored in LifeWatch Italy repository.
+    """
+
+    REGEXP_ID = r"https://metadatacatalogue\.lifewatch\.eu/srv/eng/catalog\.search#/metadata/(?P<record_id>.*)"
+
+    # the base entry point of the REST API
+    API_URL = "https://metadatacatalogue.lifewatch.eu/srv/api/records/"
+    API_URL_META = "{api_url}{record_id}"
+
+    def _get_files_recursive(self, url, folder_name=None, base_url=None):
+        # get the data from URL
+        res = requests.get(url, headers={"Accept": "application/json"})
+        res.raise_for_status()
+        response = res.json()
+
+        if "distribution" not in response["dataset"]:
+            raise ValueError("No files available for this record")
+
+        for elem in response["dataset"]["distribution"]:
+            if elem["onlineDescription"] == "Download":
+                url = elem["url"]
+                if "data.lifewatchitaly.eu" in url:
+                    bitstream_id = url.split("/bitstreams/")[1].split("/")[0]
+                    break
+                else:
+                    raise ValueError("Only datasets stored in LifeWatch Italy repository are supported")
+
+        url = f"https://data.lifewatchitaly.eu/server/api/core/bitstreams/{bitstream_id}"
+        res = requests.get(url)
+        res.raise_for_status()
+        bitstream = res.json()
+        return [{
+            "name": bitstream["name"],
+            "size": bitstream["sizeBytes"],
+            "hash": bitstream["checkSum"]["value"],
+            "hash_type": bitstream["checkSum"]["checkSumAlgorithm"],
+            "link": bitstream["_links"]["content"]["href"],
+        }]

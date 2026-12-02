@@ -53,12 +53,14 @@ def parse_resource_identifier(resource, resolve=True):
 def info(
     resource,
     max_file_size=None,
+    filter_files=None,
     force_download=False,
     unzip=True,
     checksum=False,
     progress=True,
     print_only=False,
     params=None,
+    token=None,
 ):
     """Get info on the content of the dataset.
 
@@ -69,11 +71,17 @@ def info(
     max_file_size: int
         The maximum number of bytes for a single file. If exceeded,
         the file is skipped.
+    filter_files string
+        A regex pattern to filter files by name. When the dataset is
+        a single ZIP archive and unzip is True, the pattern is matched
+        against the archive members; with unzip False, it is matched
+        against the actual file name of the archive.
     force_download: bool
         Force the download of the dataset even if there are already
         files in the destination folder. Default: False.
     unzip: bool
-        Unzip is the output is a single zip file. Default: True.
+        Extract the archive when the dataset is a single zip file.
+        If False, the zip file itself is kept. Default: True.
     checksum: bool
         Checksum will check the checksum of downloaded files. Default: False.
     progress: bool
@@ -83,6 +91,8 @@ def info(
         the actual files (Dry run). Default: False.
     params: dict
         Extra parameters for the request.
+    token: str
+        The authentication token for the service to be sent as an Authorization header.
 
     Returns
     -------
@@ -97,12 +107,14 @@ def info(
     return service_class(
         handle,
         max_file_size=max_file_size,
+        filter_files=filter_files,
         force_download=force_download,
         unzip=unzip,
         checksum=checksum,
         progress=progress,
         print_only=print_only,
         params=params,
+        token=token,
     )
 
 
@@ -110,12 +122,14 @@ def get(
     resource,
     output_folder,
     max_file_size=None,
+    filter_files=None,
     force_download=False,
     unzip=True,
     checksum=False,
     progress=True,
     print_only=False,
     params=None,
+    token=None,
 ):
     """Get the content of repository.
 
@@ -131,11 +145,17 @@ def get(
     max_file_size: int
         The maximum number of bytes for a single file. If exceeded,
         the file is skipped.
+    filter_files string
+        A regex pattern to filter files by name. When the dataset is
+        a single ZIP archive and unzip is True, the pattern is matched
+        against the archive members; with unzip False, it is matched
+        against the actual file name of the archive.
     force_download: bool
         Force the download of the dataset even if there are already
         files in the destination folder. Default: False.
     unzip: bool
-        Unzip is the output is a single zip file. Default: True.
+        Extract the archive when the dataset is a single zip file.
+        If False, the zip file itself is kept. Default: True.
     checksum: bool
         Checksum will check the checksum of downloaded files Default: False.
     progress: bool
@@ -145,6 +165,8 @@ def get(
         the actual files (Dry run). Default: False.
     params: dict
         Extra parameters for the request.
+    token: str
+        The authentication token for the service to be sent as an Authorization header.
 
     Returns
     -------
@@ -156,12 +178,14 @@ def get(
     service = info(
         resource,
         max_file_size=max_file_size,
+        filter_files=filter_files,
         force_download=force_download,
         unzip=unzip,
         checksum=checksum,
         progress=progress,
         print_only=print_only,
         params=params,
+        token=token,
     )
 
     return service.download(output_folder)

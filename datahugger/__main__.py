@@ -59,6 +59,13 @@ def main():
     )
 
     parser.add_argument(
+        "--filter-files",
+        default=None,
+        type=str,
+        help="A regex pattern to filter files by name.",
+    )
+
+    parser.add_argument(
         "-f", "--force-download", dest="force_download", action="store_true"
     )
     parser.set_defaults(force_download=False)
@@ -95,6 +102,14 @@ def main():
         "May appear multiple times.",
     )
 
+    parser.add_argument(
+        "--auth-token",
+        help="Add an authentication token to the downloader. This will send an "
+             "Authorization header with the value of the token "
+             "(i.e. Authorization Bearer <token>).",
+        default=None,
+    )
+
     # version
     parser.add_argument(
         "-V",
@@ -113,12 +128,14 @@ def main():
             args.url_or_doi,
             args.output_dir,
             max_file_size=args.max_file_size,
+            filter_files=args.filter_files,
             force_download=args.force_download,
             unzip=args.unzip,
             checksum=args.checksum,
             progress=args.progress,
             print_only=args.print_only,
             params=args.params,
+            token=args.auth_token,
         )
 
     except DOIError as doi_err:

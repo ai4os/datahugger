@@ -4,6 +4,8 @@ import json
 import logging
 import os
 import re
+import shutil
+import tempfile
 import time
 import zipfile
 from pathlib import Path
@@ -15,6 +17,7 @@ from jsonpath_ng.ext import parse
 from scitree import scitree
 from tqdm import tqdm
 
+from datahugger.remotezip import HTTPRangeReader
 from datahugger.utils import _format_filename
 from datahugger.utils import _get_url
 from datahugger.utils import _is_url
@@ -51,22 +54,31 @@ class DatasetDownloader:
         self,
         resource,
         max_file_size=None,
+        filter_files=None,
         force_download=False,
         progress=True,
         unzip=True,
         checksum=False,
         print_only=False,
         params=None,
+        token=None,
     ):
         super().__init__()
         self.resource = resource
         self.max_file_size = max_file_size
+        self.filter_files = filter_files
         self.force_download = force_download
         self.progress = progress
         self.unzip = unzip
         self.checksum = checksum
         self.print_only = print_only
         self.params = params
+        self.token = token
+
+        self.session = requests.Session()
+        self._zip_members_cache = {}
+        if self.token:
+            self.session.headers["Authorization"] = f"Bearer {self.token}"
 
     def _get_attr_attr(self, record, jsonp):
         try:
@@ -158,9 +170,15 @@ class DatasetDownloader:
                 print(f"{_format_filename(file_name)}: SKIPPED")
             return
 
+        if self.filter_files and not re.match(self.filter_files, file_name):
+            logging.info(f"Skipping file by filter {file_link}")
+            if self.progress:
+                print(f"{_format_filename(file_name)}: SKIPPED")
+            return
+
         if not self.print_only:
             logging.info(f"Downloading file {file_link}")
-            res = requests.get(file_link, stream=True)
+            res = self.session.get(file_link, stream=True)
             res.raise_for_status()
 
             output_fp = Path(output_folder, file_name)
@@ -198,7 +216,7 @@ class DatasetDownloader:
             raise ValueError(f"Failed to parse URL '{url}'") from err
 
     def _unpack_single_folder(self, zip_url, output_folder):
-        r = requests.get(zip_url)
+        r = self.session.get(zip_url)
         r.raise_for_status()
 
         z = zipfile.ZipFile(io.BytesIO(r.content))
@@ -208,6 +226,90 @@ class DatasetDownloader:
                 continue
             zip_info.filename = os.path.basename(zip_info.filename)
             z.extract(zip_info, output_folder)
+
+    def _zip_members(self, zip_url, archive):
+        members = [
+            {
+                "link": zip_url,
+                "name": entry.filename,
+                "size": entry.file_size,
+                "hash": None,
+                "hash_type": None,
+                "is_archive_member": True,
+            }
+            for entry in archive.infolist()
+            if not entry.is_dir()
+        ]
+        self._zip_members_cache[zip_url] = members
+        return members
+
+    def _list_zip_members(self, zip_url):
+        members = self._zip_members_cache.get(zip_url)
+        if members is None:
+            with HTTPRangeReader(zip_url, session=self.session) as reader, zipfile.ZipFile(reader) as archive:
+                members = self._zip_members(zip_url, archive)
+        return [
+            member
+            for member in members
+            if re.match(self.filter_files, member["name"])
+        ]
+
+    def _download_zip_members(self, zip_url, output_folder):
+        if self.checksum:
+            raise ValueError(
+                "The repository checksum cannot be verified when downloading "
+                "individual ZIP members."
+            )
+
+        root = Path(output_folder).resolve()
+        with HTTPRangeReader(zip_url, session=self.session) as reader, zipfile.ZipFile(reader) as archive:
+            self._zip_members(zip_url, archive)
+            for entry in archive.infolist():
+                if entry.is_dir() or not re.match(self.filter_files, entry.filename):
+                    continue
+                if (
+                    self.max_file_size is not None
+                    and entry.file_size >= self.max_file_size
+                ):
+                    if self.progress:
+                        print(f"{_format_filename(entry.filename)}: SKIPPED")
+                    continue
+                parts = entry.filename.split("/")
+                if (
+                    entry.filename.startswith("/")
+                    or "\\" in entry.filename
+                    or any(part in ("", ".", "..") for part in parts)
+                    or ":" in parts[0]
+                ):
+                    raise ValueError(f"Unsafe ZIP member path: {entry.filename!r}")
+                destination = root.joinpath(*parts)
+                try:
+                    destination.resolve().relative_to(root)
+                except ValueError as err:
+                    raise ValueError(
+                        f"Unsafe ZIP member path: {entry.filename!r}"
+                    ) from err
+                if self.print_only:
+                    print(f"{_format_filename(entry.filename)}: COMPLETE")
+                    continue
+                if destination.exists() and not self.force_download:
+                    print("File already exists:", entry.filename)
+                    continue
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                temporary = None
+                try:
+                    with tempfile.NamedTemporaryFile(
+                        dir=destination.parent, delete=False
+                    ) as output:
+                        temporary = Path(output.name)
+                        with archive.open(entry) as source:
+                            shutil.copyfileobj(source, output)
+                    os.replace(temporary, destination)
+                finally:
+                    if temporary is not None and temporary.exists():
+                        temporary.unlink()
+                if self.progress:
+                    print(f"{_format_filename(entry.filename)}: COMPLETE")
 
     def _check_checksums(self, output_folder, files_info):
         """Will compare the checksum values in the files_info with the checksums
@@ -286,7 +388,9 @@ class DatasetDownloader:
         result = []
 
         # get the data from URL
-        res = requests.get(url)
+        request_headers = getattr(self, "REQUEST_HEADERS", None)
+        res = self.session.get(url, headers=request_headers)
+
         res.raise_for_status()
         response = res.json()
 
@@ -354,7 +458,7 @@ class DatasetDownloader:
         return self.__params
 
     @property
-    def files(self):
+    def _repository_files(self):
         if hasattr(self, "_files"):
             return self._files
 
@@ -370,26 +474,48 @@ class DatasetDownloader:
             ),
             base_url=base_url,
         )
-
         return self._files
 
-    def _get(
-        self,
-        output_folder: Union[Path, str],
-    ):
+    @property
+    def files(self):
+        files = self._repository_files
         if (
-            len(self.files) == 1
-            and (
-                self.files[0]["link"].endswith(".zip")
-                or self.files[0]["name"].endswith(".zip")
-            )
+            self.filter_files
             and self.unzip
+            and len(files) == 1
+            and (files[0]["link"].endswith(".zip") or files[0]["name"].endswith(".zip"))
         ):
-            self._unpack_single_folder(self.files[0]["link"], output_folder)
+            return self._list_zip_members(files[0]["link"])
+        return files
+
+    def _get(self, output_folder: Union[Path, str]):
+        files = self._repository_files
+        if (
+            len(files) == 1
+            and (
+                files[0]["link"].endswith(".zip")
+                or files[0]["name"].endswith(".zip")
+            )
+        ):
+            if self.filter_files and self.unzip:
+                self._download_zip_members(files[0]["link"], output_folder)
+                return
+            if not self.unzip:
+                self.download_file(
+                    files[0]["link"], output_folder,
+                    file_name=files[0]["name"], file_size=files[0]["size"],
+                    file_hash=files[0]["hash"],
+                    file_hash_type=files[0].get("hash_type"),
+                )
+                return
+            if self.print_only:
+                print(f"{_format_filename(files[0]['name'])}: COMPLETE")
+                return
+            self._unpack_single_folder(files[0]["link"], output_folder)
             return
 
         files_info = []
-        for f in self.files:
+        for f in files:
             files_info.append(f)
             self.download_file(
                 f["link"],

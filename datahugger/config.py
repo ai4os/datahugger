@@ -1,7 +1,6 @@
 from datahugger.services import ArXivDataset
 from datahugger.services import B2shareDataset
 from datahugger.services import DataDryadDataset
-from datahugger.services import DataEuropaDataset
 from datahugger.services import DataOneDataset
 from datahugger.services import DataverseDataset
 from datahugger.services import DjehutyDataset
@@ -14,6 +13,9 @@ from datahugger.services import OSFDataset
 from datahugger.services import PangaeaDataset
 from datahugger.services import SeaNoeDataset
 from datahugger.services import ZenodoDataset
+from datahugger.services import DESYDataset
+from datahugger.services import LifeWatchItalyDataset
+from datahugger.services import MetadataCatalogueLifeWatchDataset
 
 # fast lookup
 SERVICES_NETLOC = {
@@ -120,7 +122,9 @@ SERVICES_NETLOC = {
     "www.sodha.be": DataverseDataset,
     "www.uni-hildesheim.de": DataverseDataset,
     "b2share.eudat.eu": B2shareDataset,
-    "data.europa.eu": DataEuropaDataset,
+    "public-doi.desy.de": DESYDataset,
+    "data.lifewatchitaly.eu": LifeWatchItalyDataset,
+    "metadatacatalogue.lifewatch.eu": MetadataCatalogueLifeWatchDataset
 }
 
 # regexp lookup
